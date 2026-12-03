@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { CloseIcon } from "@/app/components/icons";
 import type { EventDraft, EventRecord } from "@/lib/events";
 
 type EventFormDialogProps = {
@@ -32,6 +33,14 @@ export function EventFormDialog({
   );
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    function handleKeyDown(keyEvent: KeyboardEvent) {
+      if (keyEvent.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   async function handleSubmit(formEvent: FormEvent<HTMLFormElement>) {
     formEvent.preventDefault();
@@ -89,9 +98,6 @@ export function EventFormDialog({
       >
         <div className="dialog-heading">
           <div>
-            <p className="eyebrow">
-              {submission ? "SHARE YOUR IDEA" : "MAKE IT HAPPEN"}
-            </p>
             <h2 id="event-form-title">
               {event
                 ? "Edit event"
@@ -106,9 +112,7 @@ export function EventFormDialog({
             onClick={onClose}
             type="button"
           >
-            <svg aria-hidden="true" viewBox="0 0 20 20">
-              <path d="m5 5 10 10M15 5 5 15" />
-            </svg>
+            <CloseIcon width={16} height={16} />
           </button>
         </div>
 
@@ -125,7 +129,7 @@ export function EventFormDialog({
               autoFocus
               maxLength={120}
               onChange={(changeEvent) => setTitle(changeEvent.target.value)}
-              placeholder="e.g. Sunday makers market"
+              placeholder="e.g. Campus Creators Summit"
               required
               value={title}
             />
@@ -138,7 +142,7 @@ export function EventFormDialog({
               onChange={(changeEvent) =>
                 setDescription(changeEvent.target.value)
               }
-              placeholder="A few details to help people get excited..."
+              placeholder="Share highlights, speakers, or what attendees can expect..."
               required
               rows={3}
               value={description}
@@ -150,7 +154,7 @@ export function EventFormDialog({
             <input
               maxLength={100}
               onChange={(changeEvent) => setAuthor(changeEvent.target.value)}
-              placeholder="Your name or team"
+              placeholder="Organization or team"
               required
               value={author}
             />
@@ -171,7 +175,7 @@ export function EventFormDialog({
             <input
               maxLength={160}
               onChange={(changeEvent) => setLocation(changeEvent.target.value)}
-              placeholder="Venue, city, or online"
+              placeholder="Venue, campus building, or online"
               required
               value={location}
             />

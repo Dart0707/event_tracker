@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { CloseIcon, EyeIcon, EyeOffIcon } from "@/app/components/icons";
 
 type AppUser = {
   username: string;
@@ -15,8 +16,17 @@ type LoginDialogProps = {
 export function LoginDialog({ onClose, onLogin }: LoginDialogProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    function handleKeyDown(keyEvent: KeyboardEvent) {
+      if (keyEvent.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,7 +73,6 @@ export function LoginDialog({ onClose, onLogin }: LoginDialogProps) {
       >
         <div className="dialog-heading">
           <div>
-            <p className="eyebrow">WELCOME BACK</p>
             <h2 id="login-title">Sign in</h2>
           </div>
           <button
@@ -72,12 +81,12 @@ export function LoginDialog({ onClose, onLogin }: LoginDialogProps) {
             onClick={onClose}
             type="button"
           >
-            <svg aria-hidden="true" viewBox="0 0 20 20">
-              <path d="m5 5 10 10M15 5 5 15" />
-            </svg>
+            <CloseIcon width={16} height={16} />
           </button>
         </div>
-        <p className="login-intro">Sign in with your admin or user account.</p>
+        <p className="login-intro">
+          Sign in with your admin or community user account.
+        </p>
         <form className="event-form login-form" onSubmit={handleSubmit}>
           <label className="form-field form-field--wide">
             <span>Username</span>
@@ -85,19 +94,35 @@ export function LoginDialog({ onClose, onLogin }: LoginDialogProps) {
               autoComplete="username"
               autoFocus
               onChange={(event) => setUsername(event.target.value)}
+              placeholder="Enter your username"
               required
               value={username}
             />
           </label>
           <label className="form-field form-field--wide">
             <span>Password</span>
-            <input
-              autoComplete="current-password"
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              type="password"
-              value={password}
-            />
+            <div className="input-with-toggle">
+              <input
+                autoComplete="current-password"
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="Enter your password"
+                required
+                type={showPassword ? "text" : "password"}
+                value={password}
+              />
+              <button
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="password-toggle"
+                onClick={() => setShowPassword((prev) => !prev)}
+                type="button"
+              >
+                {showPassword ? (
+                  <EyeOffIcon width={16} height={16} />
+                ) : (
+                  <EyeIcon width={16} height={16} />
+                )}
+              </button>
+            </div>
           </label>
           {error && (
             <p className="form-error form-field--wide" role="alert">

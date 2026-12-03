@@ -1,10 +1,20 @@
 "use client";
 
+import { useEffect } from "react";
+import {
+  ClockIcon,
+  CloseIcon,
+  EditIcon,
+  ExternalLinkIcon,
+  MapPinIcon,
+  UserIcon,
+} from "@/app/components/icons";
 import type { EventRecord } from "@/lib/events";
 
 type EventDetailsDialogProps = {
   event: EventRecord;
   onClose: () => void;
+  onEdit?: () => void;
 };
 
 function formatEventDate(value: string | null) {
@@ -26,7 +36,16 @@ function formatEventDate(value: string | null) {
 export function EventDetailsDialog({
   event,
   onClose,
+  onEdit,
 }: EventDetailsDialogProps) {
+  useEffect(() => {
+    function handleKeyDown(keyEvent: KeyboardEvent) {
+      if (keyEvent.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   return (
     <div
       className="modal-backdrop"
@@ -51,29 +70,41 @@ export function EventDetailsDialog({
             onClick={onClose}
             type="button"
           >
-            <svg aria-hidden="true" viewBox="0 0 20 20">
-              <path d="m5 5 10 10M15 5 5 15" />
-            </svg>
+            <CloseIcon width={16} height={16} />
           </button>
         </div>
 
-        <p className="event-details-description">{event.description}</p>
+        <div className="event-details-description-box">
+          <p className="event-details-description">{event.description}</p>
+        </div>
 
         <dl className="event-details-list">
-          <div>
-            <dt>Date and time</dt>
+          <div className="event-details-item">
+            <dt>
+              <ClockIcon width={14} height={14} />
+              Date and time
+            </dt>
             <dd>{formatEventDate(event.event_date)}</dd>
           </div>
-          <div>
-            <dt>Location</dt>
+          <div className="event-details-item">
+            <dt>
+              <MapPinIcon width={14} height={14} />
+              Location
+            </dt>
             <dd>{event.location}</dd>
           </div>
-          <div>
-            <dt>Organizer</dt>
+          <div className="event-details-item">
+            <dt>
+              <UserIcon width={14} height={14} />
+              Organizer
+            </dt>
             <dd>{event.author}</dd>
           </div>
-          <div>
-            <dt>Registration</dt>
+          <div className="event-details-item">
+            <dt>
+              <ExternalLinkIcon width={14} height={14} />
+              Registration
+            </dt>
             <dd>
               {event.registration_form ? (
                 <a
@@ -81,23 +112,47 @@ export function EventDetailsDialog({
                   rel="noopener noreferrer"
                   target="_blank"
                 >
-                  Open registration form ↗
+                  Open registration form
+                  <ExternalLinkIcon width={13} height={13} />
                 </a>
               ) : (
-                "No registration link"
+                "No registration link provided"
               )}
             </dd>
           </div>
         </dl>
 
         <div className="dialog-actions">
-          <button
-            className="button button--quiet"
-            onClick={onClose}
-            type="button"
-          >
-            Close
-          </button>
+          {onEdit && (
+            <button
+              className="button button--quiet"
+              onClick={onEdit}
+              type="button"
+            >
+              <EditIcon width={14} height={14} />
+              Edit event
+            </button>
+          )}
+          <div className="dialog-actions-right">
+            <button
+              className="button button--quiet"
+              onClick={onClose}
+              type="button"
+            >
+              Close
+            </button>
+            {event.registration_form && (
+              <a
+                className="button button--primary"
+                href={event.registration_form}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Register now
+                <ExternalLinkIcon width={14} height={14} />
+              </a>
+            )}
+          </div>
         </div>
       </section>
     </div>
