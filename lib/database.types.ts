@@ -1,3 +1,6 @@
+import type { EventAudienceScope } from "./events";
+import type { UstFlair } from "./profiles";
+
 export type Database = {
   public: {
     Tables: {
@@ -10,6 +13,9 @@ export type Database = {
           location: string;
           event_date: string | null;
           registration_form: string | null;
+          flairs: UstFlair[];
+          audience_scope: EventAudienceScope;
+          department: string | null;
         };
         Insert: {
           event_id?: number;
@@ -19,6 +25,9 @@ export type Database = {
           location: string;
           event_date?: string | null;
           registration_form?: string | null;
+          flairs?: UstFlair[];
+          audience_scope?: EventAudienceScope;
+          department?: string | null;
         };
         Update: {
           event_id?: number;
@@ -28,6 +37,9 @@ export type Database = {
           location?: string;
           event_date?: string | null;
           registration_form?: string | null;
+          flairs?: UstFlair[];
+          audience_scope?: EventAudienceScope;
+          department?: string | null;
         };
         Relationships: [];
       };
@@ -45,6 +57,9 @@ export type Database = {
           created_at: string;
           reviewed_at: string | null;
           event_id: number | null;
+          flairs: UstFlair[];
+          audience_scope: EventAudienceScope;
+          department: string | null;
         };
         Insert: {
           submission_id?: number;
@@ -59,6 +74,9 @@ export type Database = {
           created_at?: string;
           reviewed_at?: string | null;
           event_id?: number | null;
+          flairs?: UstFlair[];
+          audience_scope?: EventAudienceScope;
+          department?: string | null;
         };
         Update: {
           submission_id?: number;
@@ -73,6 +91,36 @@ export type Database = {
           created_at?: string;
           reviewed_at?: string | null;
           event_id?: number | null;
+          flairs?: UstFlair[];
+          audience_scope?: EventAudienceScope;
+          department?: string | null;
+        };
+        Relationships: [];
+      };
+      profiles: {
+        Row: {
+          username: string;
+          display_name: string | null;
+          bio: string | null;
+          avatar_url: string | null;
+          flairs: UstFlair[];
+          updated_at: string | null;
+        };
+        Insert: {
+          username: string;
+          display_name?: string | null;
+          bio?: string | null;
+          avatar_url?: string | null;
+          flairs?: UstFlair[];
+          updated_at?: string | null;
+        };
+        Update: {
+          username?: string;
+          display_name?: string | null;
+          bio?: string | null;
+          avatar_url?: string | null;
+          flairs?: UstFlair[];
+          updated_at?: string | null;
         };
         Relationships: [];
       };

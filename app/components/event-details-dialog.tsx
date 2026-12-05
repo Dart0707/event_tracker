@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { EventAudienceBadges } from "@/app/components/flair-badge";
 import {
   ClockIcon,
   CloseIcon,
@@ -63,6 +64,14 @@ export function EventDetailsDialog({
           <div>
             <p className="eyebrow">EVENT DETAILS · #{event.event_id}</p>
             <h2 id="event-details-title">{event.title}</h2>
+            {(event.flairs?.length > 0 || event.department) && (
+              <div className="event-details-flairs">
+                <EventAudienceBadges
+                  department={event.department}
+                  flairs={event.flairs}
+                />
+              </div>
+            )}
           </div>
           <button
             aria-label="Close event details"

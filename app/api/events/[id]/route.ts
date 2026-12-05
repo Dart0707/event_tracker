@@ -1,10 +1,9 @@
 import { getSupabaseServerClient } from "@/lib/supabase-server";
-import { isEventDraft } from "@/app/api/events/route";
-import type { EventDraft } from "@/lib/events";
+import { parseEventDraft } from "@/lib/events";
 import { requireAdmin } from "@/lib/auth";
 
 const eventFields =
-  "event_id, title, description, author, location, event_date, registration_form";
+  "event_id, title, description, author, location, event_date, registration_form, flairs, audience_scope, department";
 type RouteContext = { params: Promise<{ id: string }> };
 
 function configurationError() {
@@ -42,24 +41,14 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     return Response.json({ error: "Request body must be valid JSON." }, { status: 400 });
   }
 
-  if (!isEventDraft(body)) {
-    return Response.json(
-      { error: "Enter a title, description, organizer, location, and valid event date." },
-      { status: 400 },
-    );
+  const parsed = parseEventDraft(body);
+  if (parsed.error !== null) {
+    return Response.json({ error: parsed.error }, { status: 400 });
   }
 
-  const draft: EventDraft = {
-    title: body.title.trim(),
-    description: body.description.trim(),
-    author: body.author.trim(),
-    location: body.location.trim(),
-    event_date: new Date(body.event_date).toISOString(),
-    registration_form: body.registration_form?.trim() || null,
-  };
   const { data, error } = await supabase
     .from("events")
-    .update(draft)
+    .update(parsed.data)
     .eq("event_id", eventId)
     .select(eventFields)
     .maybeSingle();

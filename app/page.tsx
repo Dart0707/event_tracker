@@ -5,6 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EventDetailsDialog } from "@/app/components/event-details-dialog";
 import { EventFormDialog } from "@/app/components/event-form-dialog";
 import {
+  EventAudienceBadges,
+  FlairBadgeList,
+} from "@/app/components/flair-badge";
+import {
   ArrowRightIcon,
   CheckIcon,
   ClockIcon,
@@ -21,12 +25,19 @@ import {
   UserIcon,
 } from "@/app/components/icons";
 import { LoginDialog } from "@/app/components/login-dialog";
+import { ProfileDialog } from "@/app/components/profile-dialog";
 import type { AppUser } from "@/lib/auth-types";
 import type {
   EventDraft,
   EventRecord,
   EventSubmission,
 } from "@/lib/events";
+import {
+  getUstFlairOption,
+  UST_FLAIRS,
+  type UserProfile,
+  type UstFlair,
+} from "@/lib/profiles";
 
 type ApiResult = {
   events?: EventRecord[];
@@ -35,6 +46,7 @@ type ApiResult = {
 
 type SubmissionsResult = {
   submissions?: EventSubmission[];
+  profiles?: Record<string, UserProfile>;
   error?: string;
 };
 
@@ -57,7 +69,10 @@ async function requestSubmissions() {
   if (!response.ok) {
     throw new Error(result.error ?? "Could not load event submissions.");
   }
-  return result.submissions ?? [];
+  return {
+    submissions: result.submissions ?? [],
+    profiles: result.profiles ?? {},
+  };
 }
 
 function formatEventDate(value: string | null) {
@@ -137,6 +152,9 @@ export default function Home() {
   const [submissions, setSubmissions] = useState<EventSubmission[]>([]);
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState<EventFilter>("all");
+  const [selectedFlairs, setSelectedFlairs] = useState<UstFlair[]>([]);
+  const [isFlairFilterOpen, setIsFlairFilterOpen] = useState(false);
+  const [flairFilterSearch, setFlairFilterSearch] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [viewingEvent, setViewingEvent] = useState<EventRecord | null>(null);
   const [editingEvent, setEditingEvent] = useState<EventRecord | null>(null);
@@ -147,11 +165,17 @@ export default function Home() {
   );
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [user, setUser] = useState<AppUser | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [submissionProfiles, setSubmissionProfiles] = useState<
+    Record<string, UserProfile>
+  >({});
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [now, setNow] = useState<Date | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const flairDropdownRef = useRef<HTMLDivElement>(null);
 
   const loadEvents = useCallback(async () => {
     try {
@@ -189,10 +213,6 @@ export default function Home() {
           setEvents(loadedEvents);
           setError("");
         }
-        if (session.user?.role === "admin") {
-          const loadedSubmissions = await requestSubmissions();
-          if (active) setSubmissions(loadedSubmissions);
-        }
       } catch (loadError) {
         if (active) {
           setError(
@@ -214,6 +234,60 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    const username = user?.username;
+    const role = user?.role;
+
+    if (!username) {
+      setProfile(null);
+      setSubmissionProfiles({});
+      return;
+    }
+
+    let active = true;
+
+    async function loadUserProfileAndSubmissions() {
+      try {
+        const profileResponse = await fetch("/api/profile", {
+          cache: "no-store",
+        });
+        if (profileResponse.ok) {
+          const profileResult = (await profileResponse.json()) as {
+            profile?: UserProfile;
+          };
+          if (active && profileResult.profile) {
+            setProfile(profileResult.profile);
+          }
+        }
+
+        if (role === "admin") {
+          const loaded = await requestSubmissions();
+          if (active) {
+            setSubmissions(loaded.submissions);
+            setSubmissionProfiles(loaded.profiles);
+          }
+        } else if (active) {
+          setSubmissions([]);
+          setSubmissionProfiles({});
+        }
+      } catch (loadError) {
+        if (active && role === "admin") {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : "Could not load event submissions.",
+          );
+        }
+      }
+    }
+
+    void loadUserProfileAndSubmissions();
+
+    return () => {
+      active = false;
+    };
+  }, [user?.username, user?.role]);
+
+  useEffect(() => {
     function handleKeyDown(keyEvent: KeyboardEvent) {
       if (
         keyEvent.key === "/" &&
@@ -221,7 +295,8 @@ export default function Home() {
         !isSubmittingRequest &&
         !editingEvent &&
         !viewingEvent &&
-        !isLoginOpen
+        !isLoginOpen &&
+        !isProfileOpen
       ) {
         const target = keyEvent.target as HTMLElement | null;
         const isTyping =
@@ -237,7 +312,76 @@ export default function Home() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isCreating, isSubmittingRequest, editingEvent, viewingEvent, isLoginOpen]);
+  }, [
+    isCreating,
+    isSubmittingRequest,
+    editingEvent,
+    viewingEvent,
+    isLoginOpen,
+    isProfileOpen,
+  ]);
+
+  useEffect(() => {
+    if (!isFlairFilterOpen) return;
+
+    function handlePointerDown(event: MouseEvent) {
+      if (
+        flairDropdownRef.current &&
+        !flairDropdownRef.current.contains(event.target as Node)
+      ) {
+        setIsFlairFilterOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsFlairFilterOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isFlairFilterOpen]);
+
+  const eventFlairCounts = useMemo(() => {
+    const counts = new Map<UstFlair, number>();
+    for (const event of events) {
+      for (const flair of event.flairs ?? []) {
+        counts.set(flair, (counts.get(flair) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [events]);
+
+  const visibleFilterFlairs = useMemo(() => {
+    const profileFlairs = profile?.flairs ?? [];
+    const seen = new Set<UstFlair>(profileFlairs);
+    const extraSelected = selectedFlairs.filter((flair) => !seen.has(flair));
+    return [...profileFlairs, ...extraSelected];
+  }, [profile?.flairs, selectedFlairs]);
+
+  const filteredPopoverFlairs = useMemo(() => {
+    const q = flairFilterSearch.trim().toLowerCase();
+    if (!q) return UST_FLAIRS;
+    return UST_FLAIRS.filter(
+      (item) =>
+        item.value.toLowerCase().includes(q) ||
+        item.label.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q),
+    );
+  }, [flairFilterSearch]);
+
+  function toggleFilterFlair(flair: UstFlair) {
+    setSelectedFlairs((prev) =>
+      prev.includes(flair)
+        ? prev.filter((item) => item !== flair)
+        : [...prev, flair],
+    );
+  }
 
   const stats = useMemo(() => {
     let upcoming = 0;
@@ -303,16 +447,38 @@ export default function Home() {
         }
       }
 
+      if (selectedFlairs.length > 0) {
+        const eventFlairs = event.flairs ?? [];
+        if (!eventFlairs.some((flair) => selectedFlairs.includes(flair))) {
+          return false;
+        }
+      }
+
       if (!query) return true;
 
-      return [event.title, event.description, event.author, event.location]
+      const flairLabels = (event.flairs ?? []).flatMap((flair) => {
+        const option = getUstFlairOption(flair);
+        return option ? [flair, option.label] : [flair];
+      });
+
+      return [
+        event.title,
+        event.description,
+        event.author,
+        event.location,
+        event.department ?? "",
+        ...flairLabels,
+      ]
         .join(" ")
         .toLowerCase()
         .includes(query);
     });
-  }, [events, search, activeFilter, now]);
+  }, [events, search, activeFilter, selectedFlairs, now]);
 
-  const isFiltered = search.trim().length > 0 || activeFilter !== "all";
+  const isFiltered =
+    search.trim().length > 0 ||
+    activeFilter !== "all" ||
+    selectedFlairs.length > 0;
 
   async function saveEvent(draft: EventDraft, eventId: number | null) {
     const response = await fetch(
@@ -369,7 +535,9 @@ export default function Home() {
         throw new Error(result.error ?? "Could not review event submission.");
       }
 
-      setSubmissions(await requestSubmissions());
+      const loaded = await requestSubmissions();
+      setSubmissions(loaded.submissions);
+      setSubmissionProfiles(loaded.profiles);
       if (status === "approved") {
         setNotice("Event request approved and published.");
         await loadEvents();
@@ -392,12 +560,14 @@ export default function Home() {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("Could not sign out.");
       setUser(null);
+      setProfile(null);
       setSubmissions([]);
+      setSubmissionProfiles({});
       setIsCreating(false);
       setIsSubmittingRequest(false);
       setEditingEvent(null);
+      setIsProfileOpen(false);
       setNotice("Signed out.");
-      setNotice("");
     } catch (logoutError) {
       setError(
         logoutError instanceof Error ? logoutError.message : "Could not sign out.",
@@ -431,8 +601,26 @@ export default function Home() {
         </Link>
         <div className="account-actions">
           <span className="role-badge">
-            {user ? `${user.role} · ${user.username}` : "Guest view"}
+            {user ? (
+              <>
+                <span>
+                  {user.role} · {profile?.display_name || user.username}
+                </span>
+                <FlairBadgeList flairs={profile?.flairs} variant="dark" />
+              </>
+            ) : (
+              "Guest view"
+            )}
           </span>
+          {user && (
+            <button
+              className="button button--quiet"
+              onClick={() => setIsProfileOpen(true)}
+              type="button"
+            >
+              Profile
+            </button>
+          )}
           {user ? (
             <button
               className="button button--quiet"
@@ -550,10 +738,26 @@ export default function Home() {
                   >
                     <div className="submission-details">
                       <h3>{submission.title}</h3>
+                      {(submission.flairs?.length > 0 ||
+                        submission.department) && (
+                          <div className="submission-event-flairs">
+                            <EventAudienceBadges
+                              department={submission.department}
+                              flairs={submission.flairs}
+                            />
+                          </div>
+                        )}
                       <div className="submission-meta">
                         <span className="submission-meta-item">
                           <UserIcon width={13} height={13} />
-                          Submitted by {submission.submitted_by}
+                          <span>
+                            Submitted by{" "}
+                            {submissionProfiles[submission.submitted_by]?.display_name ||
+                              submission.submitted_by}
+                          </span>
+                          <FlairBadgeList
+                            flairs={submissionProfiles[submission.submitted_by]?.flairs}
+                          />
                         </span>
                         <span className="submission-meta-item">
                           <ClockIcon width={13} height={13} />
@@ -635,14 +839,17 @@ export default function Home() {
           <section aria-label="Featured upcoming event" className="spotlight">
             <div>
               <div className="spotlight-badges">
-                <span className="spotlight-tag">
-                  Up next
-                </span>
+                <span className="spotlight-tag">Up next</span>
                 {getCountdownLabel(nextUpcomingEvent.event_date, now) && (
                   <span className="countdown-pill">
                     {getCountdownLabel(nextUpcomingEvent.event_date, now)}
                   </span>
                 )}
+                <EventAudienceBadges
+                  department={nextUpcomingEvent.department}
+                  flairs={nextUpcomingEvent.flairs}
+                  variant="dark"
+                />
               </div>
               <h2 className="spotlight-title">
                 <button
@@ -782,6 +989,133 @@ export default function Home() {
               </span>
             )}
           </div>
+
+          <div className="flair-filter-row" aria-label="Filter events by college or UST flair">
+            <span className="flair-filter-label">College</span>
+            <div className="flair-filter-pills">
+              {visibleFilterFlairs.map((flair) => {
+                const isSelected = selectedFlairs.includes(flair);
+                const count = eventFlairCounts.get(flair) ?? 0;
+                const option = getUstFlairOption(flair);
+                return (
+                  <button
+                    aria-pressed={isSelected}
+                    className={`filter-tab filter-tab--sm ${isSelected ? "filter-tab--active" : ""
+                      }`}
+                    key={flair}
+                    onClick={() => toggleFilterFlair(flair)}
+                    title={option ? `UST — ${option.label}` : flair}
+                    type="button"
+                  >
+                    <span>{flair}</span>
+                    <span className="filter-tab-count">{count}</span>
+                  </button>
+                );
+              })}
+
+              <div className="flair-dropdown-wrap" ref={flairDropdownRef}>
+                <button
+                  aria-expanded={isFlairFilterOpen}
+                  aria-haspopup="dialog"
+                  className={`filter-tab filter-tab--sm flair-browse-btn ${isFlairFilterOpen ? "flair-browse-btn--open" : ""
+                    }`}
+                  onClick={() => setIsFlairFilterOpen((prev) => !prev)}
+                  type="button"
+                >
+                  <PlusIcon width={11} height={11} />
+                  <span>Browse colleges</span>
+                </button>
+
+                {isFlairFilterOpen && (
+                  <div
+                    aria-label="Choose UST flairs to filter"
+                    className="flair-filter-popover"
+                    role="dialog"
+                  >
+                    <div className="flair-search">
+                      <SearchIcon width={14} height={14} />
+                      <input
+                        aria-label="Search colleges or faculties to filter"
+                        autoFocus
+                        onChange={(e) => setFlairFilterSearch(e.target.value)}
+                        placeholder="Filter colleges (e.g. CICS, Law)..."
+                        type="text"
+                        value={flairFilterSearch}
+                      />
+                      {flairFilterSearch && (
+                        <button
+                          aria-label="Clear college filter search"
+                          className="search-clear"
+                          onClick={() => setFlairFilterSearch("")}
+                          type="button"
+                        >
+                          <CloseIcon width={12} height={12} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flair-popover-list">
+                      {filteredPopoverFlairs.length === 0 ? (
+                        <p className="flair-popover-empty">
+                          No matching UST units.
+                        </p>
+                      ) : (
+                        filteredPopoverFlairs.map((item) => {
+                          const isSelected = selectedFlairs.includes(item.value);
+                          const count = eventFlairCounts.get(item.value) ?? 0;
+                          return (
+                            <button
+                              aria-pressed={isSelected}
+                              className={`flair-option ${isSelected ? "flair-option--selected" : ""
+                                }`}
+                              key={item.value}
+                              onClick={() => toggleFilterFlair(item.value)}
+                              type="button"
+                            >
+                              <span className="flair-option-main">
+                                <span className="flair-badge flair-option-badge">
+                                  {item.value}
+                                </span>
+                                <span className="flair-option-label">
+                                  {item.label}
+                                </span>
+                              </span>
+                              <span className="flair-option-action">
+                                {isSelected ? (
+                                  <CheckIcon width={12} height={12} />
+                                ) : (
+                                  <span>{count}</span>
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {selectedFlairs.length > 0 && (
+                      <div className="flair-popover-footer">
+                        <button
+                          className="button button--quiet button--sm"
+                          onClick={() => setSelectedFlairs([])}
+                          type="button"
+                        >
+                          Clear ({selectedFlairs.length})
+                        </button>
+                        <button
+                          className="button button--primary button--sm"
+                          onClick={() => setIsFlairFilterOpen(false)}
+                          type="button"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
         {error && (
@@ -837,6 +1171,7 @@ export default function Home() {
                 onClick={() => {
                   setSearch("");
                   setActiveFilter("all");
+                  setSelectedFlairs([]);
                 }}
                 type="button"
               >
@@ -887,6 +1222,15 @@ export default function Home() {
                         </span>
                       )}
                     </div>
+
+                    {(event.flairs?.length > 0 || event.department) && (
+                      <div className="event-card-flairs">
+                        <EventAudienceBadges
+                          department={event.department}
+                          flairs={event.flairs}
+                        />
+                      </div>
+                    )}
 
                     {event.description && (
                       <p className="description">{event.description}</p>
@@ -961,8 +1305,7 @@ export default function Home() {
 
       <footer className="footer">
         <div className="footer-inner">
-          <div className="footer-brand">
-          </div>
+          <div className="footer-brand"></div>
         </div>
       </footer>
 
@@ -1002,22 +1345,23 @@ export default function Home() {
             setIsLoginOpen(false);
             setNotice("");
             void loadEvents();
-            if (signedInUser.role === "admin") {
-              void requestSubmissions()
-                .then(setSubmissions)
-                .catch((loadError: unknown) =>
-                  setError(
-                    loadError instanceof Error
-                      ? loadError.message
-                      : "Could not load event submissions.",
-                  ),
-                );
-            } else {
-              setSubmissions([]);
-            }
           }}
         />
       )}
+      <ProfileDialog
+        initialProfile={profile}
+        isOpen={isProfileOpen}
+        onClose={() => setIsProfileOpen(false)}
+        onSaved={(updatedProfile) => {
+          setProfile(updatedProfile);
+          setSubmissionProfiles((prev) => ({
+            ...prev,
+            [updatedProfile.username]: updatedProfile,
+          }));
+          setNotice("Profile and flair saved.");
+        }}
+        user={user}
+      />
     </div>
   );
 }

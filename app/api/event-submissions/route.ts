@@ -1,10 +1,10 @@
 import { getSupabaseServerClient } from "@/lib/supabase-server";
-import { isEventDraft } from "@/app/api/events/route";
+import { parseEventDraft } from "@/lib/events";
 import { requireAdmin, requireUser } from "@/lib/auth";
-import type { EventDraft } from "@/lib/events";
+import { getProfilesByUsernames } from "@/lib/profiles-server";
 
 const submissionFields =
-  "submission_id, title, description, author, location, event_date, registration_form, submitted_by, status, created_at";
+  "submission_id, title, description, author, location, event_date, registration_form, flairs, audience_scope, department, submitted_by, status, created_at";
 
 function configurationError() {
   return Response.json(
@@ -38,7 +38,11 @@ export async function GET() {
     );
   }
 
-  return Response.json({ submissions: data });
+  const profiles = await getProfilesByUsernames(
+    (data ?? []).map((item) => item.submitted_by),
+  );
+
+  return Response.json({ submissions: data, profiles });
 }
 
 export async function POST(request: Request) {
@@ -61,27 +65,14 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!isEventDraft(body)) {
-    return Response.json(
-      {
-        error:
-          "Enter a title, description, organizer, location, and valid event date.",
-      },
-      { status: 400 },
-    );
+  const parsed = parseEventDraft(body);
+  if (parsed.error !== null) {
+    return Response.json({ error: parsed.error }, { status: 400 });
   }
 
-  const draft: EventDraft = {
-    title: body.title.trim(),
-    description: body.description.trim(),
-    author: body.author.trim(),
-    location: body.location.trim(),
-    event_date: new Date(body.event_date).toISOString(),
-    registration_form: body.registration_form?.trim() || null,
-  };
   const { data, error } = await supabase
     .from("event_submissions")
-    .insert({ ...draft, submitted_by: auth.user.username })
+    .insert({ ...parsed.data, submitted_by: auth.user.username })
     .select(submissionFields)
     .single();
 
