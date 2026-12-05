@@ -1,52 +1,9 @@
 import { getSupabaseServerClient } from "@/lib/supabase-server";
-import type { EventDraft } from "@/lib/events";
+import { parseEventDraft } from "@/lib/events";
 import { requireAdmin } from "@/lib/auth";
 
 const eventFields =
-  "event_id, title, description, author, location, event_date, registration_form";
-
-function isEventDraft(value: unknown): value is EventDraft {
-  if (!value || typeof value !== "object") return false;
-
-  const event = value as Record<string, unknown>;
-  const requiredTextFields = ["title", "description", "author", "location"];
-
-  if (
-    requiredTextFields.some(
-      (field) =>
-        typeof event[field] !== "string" ||
-        (event[field] as string).trim().length === 0,
-    )
-  ) {
-    return false;
-  }
-
-  if (
-    typeof event.event_date !== "string" ||
-    Number.isNaN(Date.parse(event.event_date))
-  ) {
-    return false;
-  }
-
-  if (
-    event.registration_form !== null &&
-    event.registration_form !== undefined &&
-    typeof event.registration_form !== "string"
-  ) {
-    return false;
-  }
-
-  if (typeof event.registration_form === "string" && event.registration_form) {
-    try {
-      const url = new URL(event.registration_form);
-      if (url.protocol !== "https:" && url.protocol !== "http:") return false;
-    } catch {
-      return false;
-    }
-  }
-
-  return true;
-}
+  "event_id, title, description, author, location, event_date, registration_form, flairs, audience_scope, department";
 
 function configurationError() {
   return Response.json(
@@ -69,8 +26,13 @@ export async function GET() {
     .limit(200);
 
   if (error) {
-    console.error("Could not load events from Supabase:", error.message);
-    return Response.json({ error: "Could not load events from Supabase." }, { status: 500 });
+    console.error('Could not load events from Supabase:', {
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+      code: error.code,
+      cause: error.cause, // <-- Shows the underlying Node socket error (e.g., ETIMEDOUT, ECONNRESET)
+    });
   }
 
   return Response.json({ events: data });
@@ -87,27 +49,20 @@ export async function POST(request: Request) {
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Request body must be valid JSON." }, { status: 400 });
-  }
-
-  if (!isEventDraft(body)) {
     return Response.json(
-      { error: "Enter a title, description, organizer, location, and valid event date." },
+      { error: "Request body must be valid JSON." },
       { status: 400 },
     );
   }
 
-  const draft: EventDraft = {
-    title: body.title.trim(),
-    description: body.description.trim(),
-    author: body.author.trim(),
-    location: body.location.trim(),
-    event_date: new Date(body.event_date).toISOString(),
-    registration_form: body.registration_form?.trim() || null,
-  };
+  const parsed = parseEventDraft(body);
+  if (parsed.error !== null) {
+    return Response.json({ error: parsed.error }, { status: 400 });
+  }
+
   const { data, error } = await supabase
     .from("events")
-    .insert(draft)
+    .insert(parsed.data)
     .select(eventFields)
     .single();
 
@@ -118,5 +73,3 @@ export async function POST(request: Request) {
 
   return Response.json({ event: data }, { status: 201 });
 }
-
-export { isEventDraft };

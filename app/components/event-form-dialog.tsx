@@ -1,8 +1,15 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { FlairPicker } from "@/app/components/flair-picker";
 import { CloseIcon } from "@/app/components/icons";
-import type { EventDraft, EventRecord } from "@/lib/events";
+import {
+  MAX_DEPARTMENT_LENGTH,
+  type EventAudienceScope,
+  type EventDraft,
+  type EventRecord,
+} from "@/lib/events";
+import { normalizeUstFlairs, type UstFlair } from "@/lib/profiles";
 
 type EventFormDialogProps = {
   event: EventRecord | null;
@@ -10,6 +17,28 @@ type EventFormDialogProps = {
   onClose: () => void;
   onSave: (draft: EventDraft, eventId: number | null) => Promise<void>;
 };
+
+const AUDIENCE_OPTIONS: Array<{
+  value: EventAudienceScope;
+  label: string;
+  hint: string;
+}> = [
+    {
+      value: "all",
+      label: "All UST",
+      hint: "Open to everyone",
+    },
+    {
+      value: "college",
+      label: "College-only",
+      hint: "One or more colleges",
+    },
+    {
+      value: "department",
+      label: "Department-only",
+      hint: "Specific department",
+    },
+  ];
 
 function toLocalDateTime(value?: string | null) {
   const date = value ? new Date(value) : new Date(Date.now() + 60 * 60 * 1000);
@@ -23,6 +52,11 @@ export function EventFormDialog({
   onClose,
   onSave,
 }: EventFormDialogProps) {
+  const initialFlairs = normalizeUstFlairs(event?.flairs, null);
+  const initialScope: EventAudienceScope =
+    event?.audience_scope ??
+    (event?.department ? "department" : initialFlairs.length > 0 ? "college" : "all");
+
   const [title, setTitle] = useState(event?.title ?? "");
   const [description, setDescription] = useState(event?.description ?? "");
   const [author, setAuthor] = useState(event?.author ?? "");
@@ -31,6 +65,12 @@ export function EventFormDialog({
   const [registrationForm, setRegistrationForm] = useState(
     event?.registration_form ?? "",
   );
+  const [audienceScope, setAudienceScope] =
+    useState<EventAudienceScope>(initialScope);
+  const [flairs, setFlairs] = useState<UstFlair[]>(() =>
+    initialScope === "department" ? initialFlairs.slice(0, 1) : initialFlairs,
+  );
+  const [department, setDepartment] = useState(event?.department ?? "");
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -41,6 +81,14 @@ export function EventFormDialog({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
+
+  function handleScopeChange(nextScope: EventAudienceScope) {
+    setError("");
+    setAudienceScope(nextScope);
+    if (nextScope === "department" && flairs.length > 1) {
+      setFlairs(flairs.slice(0, 1));
+    }
+  }
 
   async function handleSubmit(formEvent: FormEvent<HTMLFormElement>) {
     formEvent.preventDefault();
@@ -59,6 +107,30 @@ export function EventFormDialog({
       }
     }
 
+    const scopedFlairs =
+      audienceScope === "all"
+        ? []
+        : audienceScope === "department"
+          ? flairs.slice(0, 1)
+          : flairs;
+
+    if (audienceScope === "college" && scopedFlairs.length === 0) {
+      setError("Select at least one UST college or faculty for a college-only event.");
+      return;
+    }
+
+    const trimmedDepartment = department.trim();
+    if (audienceScope === "department") {
+      if (scopedFlairs.length !== 1) {
+        setError("Select the college or faculty that this department belongs to.");
+        return;
+      }
+      if (!trimmedDepartment) {
+        setError("Enter the department name for a department-only event.");
+        return;
+      }
+    }
+
     setIsSaving(true);
     try {
       await onSave(
@@ -69,6 +141,9 @@ export function EventFormDialog({
           location: location.trim(),
           event_date: new Date(eventDate).toISOString(),
           registration_form: registrationForm.trim() || null,
+          flairs: scopedFlairs,
+          audience_scope: audienceScope,
+          department: audienceScope === "department" ? trimmedDepartment : null,
         },
         event?.event_id ?? null,
       );
@@ -194,6 +269,86 @@ export function EventFormDialog({
               value={registrationForm}
             />
           </label>
+
+          <div className="form-field form-field--wide">
+            <span>Event audience</span>
+            <div
+              aria-label="Event audience scope"
+              className="audience-scope-group"
+              role="radiogroup"
+            >
+              {AUDIENCE_OPTIONS.map((option) => {
+                const isActive = audienceScope === option.value;
+                return (
+                  <button
+                    aria-checked={isActive}
+                    className={`audience-scope-option ${isActive ? "audience-scope-option--active" : ""
+                      }`}
+                    disabled={isSaving}
+                    key={option.value}
+                    onClick={() => handleScopeChange(option.value)}
+                    role="radio"
+                    type="button"
+                  >
+                    <strong>{option.label}</strong>
+                    <span>{option.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {audienceScope === "college" && (
+            <FlairPicker
+              compact
+              disabled={isSaving}
+              emptyText="Select one or more UST colleges or faculties for this event."
+              hint="(select 1 or more)"
+              label="Colleges"
+              onChange={(next) => {
+                setFlairs(next);
+                setError("");
+              }}
+              selectionMode="multiple"
+              value={flairs}
+            />
+          )}
+
+          {audienceScope === "department" && (
+            <>
+              <FlairPicker
+                compact
+                disabled={isSaving}
+                emptyText="Pick the college or faculty that this department belongs to."
+                hint="(select 1 college)"
+                label="College / Faculty"
+                onChange={(next) => {
+                  setFlairs(next);
+                  setError("");
+                }}
+                selectionMode="single"
+                value={flairs.slice(0, 1)}
+              />
+
+              <label className="form-field form-field--wide">
+                <span>
+                  Department name <em>required</em>
+                </span>
+                <input
+                  disabled={isSaving}
+                  maxLength={MAX_DEPARTMENT_LENGTH}
+                  onChange={(changeEvent) => {
+                    setDepartment(changeEvent.target.value);
+                    setError("");
+                  }}
+                  placeholder="e.g. Computer Science, Chemical Engineering, Journalism..."
+                  required
+                  type="text"
+                  value={department}
+                />
+              </label>
+            </>
+          )}
 
           {error && (
             <p className="form-error form-field--wide" role="alert">
